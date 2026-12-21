@@ -3,7 +3,8 @@
 /// This library amends hk's base config and defines the generic,
 /// cross-project gates: rustfmt on Rust sources, canonical
 /// (python3 -m json.tool) JSON, pkl formatting, TOML linting and
-/// formatting (taplo), and Python formatting/linting (ruff). A project's
+/// formatting (taplo), Python formatting/linting (ruff), and shell
+/// linting (shellcheck). A project's
 /// hk.pkl amends this file:
 ///
 ///   amends "./vendor/hook-kit/pkl/shared.pkl"
@@ -53,5 +54,10 @@ steps {
     // Requires a `ruff` binary on PATH (hk installs no tools).
     check = "ruff format --check {{files}} && ruff check {{files}}"
     fix = "ruff format {{files}} && ruff check --fix {{files}}"
+  }
+  ["shellcheck"] {
+    glob = "**/*.sh"
+    // Check-only: shellcheck has no autofix. Requires a `shellcheck` binary on PATH (hk installs no tools).
+    check = "shellcheck {{files}}"
   }
 }

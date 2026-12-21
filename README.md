@@ -5,7 +5,7 @@ A consuming project pins which hk release it wants in a slim per-project manifes
 
 - `install-hk.sh` (+ sibling `hk-manifest.py`) — the installer: downloads the pinned release binary, sha256-verifies it, installs it under the project's `vendor/hk/bin`, and wires hk's per-repo git hooks.
 - `hk-versions.toml` — the shared release asset catalogue: which tarball and sha256 digest each hk version has per platform, plus the release repo.
-- `pkl/shared.pkl` — the shared hk steps library: generic cross-project gates (rustfmt, canonical JSON, pkl formatting, TOML lint/format via taplo, Python formatting/linting via ruff) that a project's `hk.pkl` amends.
+- `pkl/shared.pkl` — the shared hk steps library: generic cross-project gates (rustfmt, canonical JSON, pkl formatting, TOML lint/format via taplo, Python formatting/linting via ruff, shell linting via shellcheck) that a project's `hk.pkl` amends.
 - `vendor/hk/manifest.toml` — this repo's own manifest, doubling as the canonical consumer example to copy.
 - `skills/adding-hooks/SKILL.md` — agent skill: basic usage + best practices.
 - `hk.pkl` + `src/md/md-format.py` — this repo's own hk config and Markdown sentence-per-line gate (per ~/.config/opencode/AGENTS.md).

@@ -122,7 +122,7 @@ get_installed_version() {
 }
 
 is_current() {
-  [[ -x "$HK_BIN" ]] && get_installed_version | grep -qF "$HK_VERSION"
+  [[ -x "$HK_BIN" ]] && grep -qF "$HK_VERSION" <<<"$(get_installed_version)"
 }
 
 git_supports_hook_config() {
