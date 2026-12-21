@@ -4,7 +4,7 @@ steps {
   ["markdown"] {
     glob = "**/*.md"
     // One sentence per line; no mid-sentence or mid-bullet breaks (~/.config/opencode/AGENTS.md). Requires python3 on PATH.
-    check = "python3 scripts/md-format.py {{files}}"
-    fix = "python3 scripts/md-format.py --write {{files}}"
+    check = "python3 src/md/md-format.py {{files}}"
+    fix = "python3 src/md/md-format.py --write {{files}}"
   }
 }
