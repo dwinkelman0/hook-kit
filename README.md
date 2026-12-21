@@ -3,12 +3,12 @@
 Shared install machinery for [hk](https://github.com/jdx/hk) git hooks, vendored into projects as a git submodule.
 A consuming project pins which hk release it wants in a slim per-project manifest; this repo owns everything that should not be duplicated across projects:
 
-- `install-hk.sh` — the installer: downloads the pinned release binary, sha256-verifies it, installs it under the project's `vendor/hk/bin`, and wires hk's per-repo git hooks.
+- `install-hk.sh` (+ sibling `hk-manifest.py`) — the installer: downloads the pinned release binary, sha256-verifies it, installs it under the project's `vendor/hk/bin`, and wires hk's per-repo git hooks.
 - `hk-versions.toml` — the shared release asset catalogue: which tarball and sha256 digest each hk version has per platform, plus the release repo.
-- `pkl/shared.pkl` — the shared hk steps library: generic cross-project gates (rustfmt, canonical JSON, pkl formatting) that a project's `hk.pkl` amends.
-- `examples/project-manifest.toml` — the slim per-project manifest to copy.
+- `pkl/shared.pkl` — the shared hk steps library: generic cross-project gates (rustfmt, canonical JSON, pkl formatting, TOML lint/format via taplo, Python formatting/linting via ruff) that a project's `hk.pkl` amends.
+- `vendor/hk/manifest.toml` — this repo's own manifest, doubling as the canonical consumer example to copy.
 - `skills/adding-hooks/SKILL.md` — agent skill: basic usage + best practices.
-- `hk.pkl` + `scripts/md-format.py` — this repo's own hk config and Markdown sentence-per-line gate (per ~/.config/opencode/AGENTS.md).
+- `hk.pkl` + `src/md/md-format.py` — this repo's own hk config and Markdown sentence-per-line gate (per ~/.config/opencode/AGENTS.md).
 
 ## Consuming this repo
 
@@ -25,7 +25,7 @@ If you add the submodule with a local absolute path (`git submodule add /Users/y
 
 1. `git submodule add <url> vendor/hook-kit`
 2. Put the submodule on `main` tracking its upstream (submodule add often leaves a detached HEAD): `git -C vendor/hook-kit checkout main && git -C vendor/hook-kit branch --set-upstream-to=origin/main main` (`git -C vendor/hook-kit status -sb` should show `## main...origin/main`.)
-3. Copy the example manifest: `cp vendor/hook-kit/examples/project-manifest.toml vendor/hk/manifest.toml` and set `version` (required).
+3. Copy hook-kit's own manifest (the canonical example): `cp vendor/hook-kit/vendor/hk/manifest.toml vendor/hk/manifest.toml` and set `version` (required).
    Keep `vendor/hk/manifest.toml` tracked; gitignore the install dir (`/vendor/hk/bin/`).
 4. Write the project's `hk.pkl` as an amendment of the shared steps library: `amends "./vendor/hook-kit/pkl/shared.pkl"` — this inherits the shared rustfmt and JSON gates; add project-specific gates in a `steps { ... }` mapping.
    (If the import does not work in your setup, copy the steps from `pkl/shared.pkl` — it stays the canonical source — and note the copy.)

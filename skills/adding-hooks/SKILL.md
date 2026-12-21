@@ -5,7 +5,7 @@ description: Use when working with hk or hook-kit in any project that vendors ho
 
 # hk hooks via hook-kit
 
-hook-kit is vendored at `vendor/hook-kit` (git submodule) and provides: `install-hk.sh` (installs the pinned hk binary and repo hooks), `hk-versions.toml` (shared release asset catalogue), `pkl/shared.pkl` (shared hk steps: rustfmt, canonical JSON), and this skill.
+hook-kit is vendored at `vendor/hook-kit` (git submodule) and provides: `install-hk.sh` (installs the pinned hk binary and repo hooks), `hk-versions.toml` (shared release asset catalogue), `pkl/shared.pkl` (shared hk steps: rustfmt, canonical JSON, pkl formatting, TOML via taplo, Python via ruff), and this skill.
 Each project pins its hk version in `vendor/hk/manifest.toml` (tracked) and defines project gates in `hk.pkl`; the installed binary is a gitignored artifact at `vendor/hk/bin/`.
 
 ## 1. BASIC USAGE — first-time setup in a new project
@@ -14,9 +14,9 @@ Each project pins its hk version in `vendor/hk/manifest.toml` (tracked) and defi
 2. Put the submodule on `main` tracking its upstream — submodule add often leaves a detached HEAD: `git -C vendor/hook-kit checkout main && git -C vendor/hook-kit branch --set-upstream-to=origin/main main`.
    Verify: `git -C vendor/hook-kit status -sb` shows `## main...origin/main`.
    The superproject pins the exact commit via the submodule gitlink; commit pin bumps deliberately.
-3. `cp vendor/hook-kit/examples/project-manifest.toml vendor/hk/manifest.toml` and set `version` (required).
+3. `cp vendor/hook-kit/vendor/hk/manifest.toml vendor/hk/manifest.toml` and set `version` (required) — hook-kit's own manifest doubles as the canonical example to copy.
    Keep the manifest tracked; gitignore `/vendor/hk/bin/`.
-4. Start the project's `hk.pkl` from the shared steps library: `amends "./vendor/hook-kit/pkl/shared.pkl"` — this inherits the shared rustfmt + JSON gates; add project-specific gates in a `steps { ... }` mapping.
+4. Start the project's `hk.pkl` from the shared steps library: `amends "./vendor/hook-kit/pkl/shared.pkl"` — this inherits the shared rustfmt, JSON, pkl, taplo (TOML), and ruff (Python) gates; add project-specific gates in a `steps { ... }` mapping.
 5. Run `vendor/hook-kit/install-hk.sh` from the repo root (any subdirectory of the project works too).
 6. Verify: `vendor/hook-kit/install-hk.sh --check` prints `OK`; `vendor/hk/bin/hk validate` passes; `git config --local --get hook.hk-pre-commit.command` is set.
    If global hk hooks exist they shadow the repo install — remedy: `hk uninstall --global` or re-run the installer with `--force-local`.
@@ -42,7 +42,7 @@ Each project pins its hk version in `vendor/hk/manifest.toml` (tracked) and defi
 
 ## 4. Troubleshooting (short)
 
-- Step fails with "command not found" (rustfmt, python3, shasum): hk installs no tools itself — install the prerequisites (rustfmt via rustup, python3 ≥ 3.11 for the installer's tomllib parsing).
+- Step fails with "command not found" (rustfmt, python3, taplo, ruff, shasum): hk installs no tools itself — install the prerequisites (rustfmt via rustup, python3 ≥ 3.11 for the installer's tomllib parsing, taplo via `brew install taplo`, ruff via `brew install ruff`).
   Step tools are declared in the manifest's `[tools]` table.
   `./install-hk.sh --check` (`vendor/hook-kit/install-hk.sh` in consumers) lists missing or outdated ones with install hints.
 - A different `hk` earlier on PATH wins over the vendored binary: hk hooks invoke `hk` from PATH with the vendored directory only as fallback — remove the other copy or adjust PATH.
