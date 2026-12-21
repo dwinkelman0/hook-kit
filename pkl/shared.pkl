@@ -1,8 +1,11 @@
 /// Shared hk steps library for hook-kit consumers.
 ///
 /// This library amends hk's base config and defines the generic,
-/// cross-project gates: rustfmt on Rust sources and canonical
-/// (python3 -m json.tool) JSON. A project's hk.pkl amends this file:
+/// cross-project gates: rustfmt on Rust sources, canonical
+/// (python3 -m json.tool) JSON, pkl formatting, TOML linting and
+/// formatting (taplo), Python formatting/linting (ruff), and shell
+/// linting (shellcheck). A project's
+/// hk.pkl amends this file:
 ///
 ///   amends "./vendor/hook-kit/pkl/shared.pkl"
 ///
@@ -24,9 +27,39 @@ steps {
     glob = "**/*.json"
     // Fails on unformatted or invalid JSON; never writes. json.tool preserves
     // key order and pretty-prints with 4-space indent, matching the legacy hook.
-    check = "for f in {{files}}; do [ -s \"$f\" ] || exit 1; if ! python3 -m json.tool \"$f\" | cmp -s - \"$f\"; then exit 1; fi; done"
+    check =
+      "for f in {{files}}; do [ -s \"$f\" ] || exit 1; if ! python3 -m json.tool \"$f\" | cmp -s - \"$f\"; then exit 1; fi; done"
     // Same in-place rewrite the legacy hook used (temp file + cat keeps the
     // original inode and mode), per file because json.tool handles one file.
-    fix = "for f in {{files}}; do tmp=$(mktemp) || exit 1; if python3 -m json.tool \"$f\" >\"$tmp\"; then cat \"$tmp\" >\"$f\" || exit 1; rm -f \"$tmp\"; else rm -f \"$tmp\"; exit 1; fi; done"
+    fix =
+      "for f in {{files}}; do tmp=$(mktemp) || exit 1; if python3 -m json.tool \"$f\" >\"$tmp\"; then cat \"$tmp\" >\"$f\" || exit 1; rm -f \"$tmp\"; else rm -f \"$tmp\"; exit 1; fi; done"
+  }
+  ["pkl-format"] {
+    glob = "**/*.pkl"
+    // check exits non-zero (11) on formatting violations; fix rewrites files
+    // in place. Requires a `pkl` binary on PATH (hk installs no tools).
+    check = "pkl format --diff-name-only {{files}}"
+    fix = "pkl format --write {{files}}"
+  }
+  ["taplo"] {
+    glob = "**/*.toml"
+    // Lint catches semantic errors (e.g. duplicate keys) that fmt passes;
+    // fmt --check catches unformatted files that lint passes. RUST_LOG=warn
+    // suppresses taplo's INFO collect_files stderr noise on success (failures
+    // still print ERROR diagnostics). Requires a `taplo` binary on PATH (hk
+    // installs no tools).
+    check = "RUST_LOG=warn taplo lint {{files}} && RUST_LOG=warn taplo fmt --check {{files}}"
+    fix = "RUST_LOG=warn taplo fmt {{files}} && RUST_LOG=warn taplo lint {{files}}"
+  }
+  ["ruff"] {
+    glob = "**/*.py"
+    // Requires a `ruff` binary on PATH (hk installs no tools).
+    check = "ruff format --check {{files}} && ruff check {{files}}"
+    fix = "ruff format {{files}} && ruff check --fix {{files}}"
+  }
+  ["shellcheck"] {
+    glob = "**/*.sh"
+    // Check-only: shellcheck has no autofix. Requires a `shellcheck` binary on PATH (hk installs no tools).
+    check = "shellcheck {{files}}"
   }
 }

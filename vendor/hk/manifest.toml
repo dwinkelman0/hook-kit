@@ -1,0 +1,39 @@
+# Per-project hk manifest — canonical example and this repo's own manifest.
+# Copy to <project>/vendor/hk/manifest.toml in consuming projects and keep it
+# tracked in git (consumed there by vendor/hook-kit/install-hk.sh, here by
+# ./install-hk.sh).
+# It pins the hk version and local install settings for this project only;
+# the release asset catalogue (tarball file names + sha256 digests per
+# platform) lives in the shared defaults at hook-kit/hk-versions.toml, so this
+# file stays slim.
+#
+# Optional: override an asset field-by-field by adding a per-platform table,
+# e.g. to pin a locally rebuilt tarball:
+#
+#   [assets.darwin-aarch64]
+#   file = "hk-aarch64-apple-darwin.tar.gz"
+#   sha256 = "<64-hex sha256 of that file>"
+#
+# Any field you omit falls back to the shared hk-versions.toml value.
+
+version = "2.18.0"
+
+[install]
+dir = "vendor/hk/bin"
+
+[hooks]
+scope = "local"
+
+# [tools] declares external binaries the hk steps shell out to (the table key
+# is the binary name expected on PATH). This installer only verifies them in
+# --check mode (presence and optional min_version, printing the hint on
+# failure); it installs nothing but hk itself.
+# The shared steps need these tools by default; adjust/remove entries your
+# hk.pkl doesn't use.
+[tools]
+rustfmt = { hint = "install rustfmt via rustup: rustup component add rustfmt" }
+pkl = { hint = "install Pkl and put `pkl` on PATH (e.g. `brew install pkl` on macOS)" }
+python3 = { min_version = "3.11", hint = "install python3 >= 3.11 (tomllib for the installer; json and markdown steps)" }
+ruff = { hint = "install ruff (e.g. `brew install ruff`)" }
+taplo = { hint = "install taplo (e.g. `brew install taplo`)" }
+shellcheck = { hint = "install shellcheck (e.g. `brew install shellcheck`)" }

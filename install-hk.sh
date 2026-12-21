@@ -11,6 +11,8 @@
 # [assets.<platform>] entry in the project manifest overrides the shared
 # catalogue field-by-field (file and/or sha256).
 #
+# Manifest merge + [tools] verification: sibling hk-manifest.py via $SCRIPT_DIR.
+#
 # Usage: install-hk.sh [--manifest PATH] [--defaults PATH] [--force] [--force-local] [--check] [--uninstall]
 #
 #   (no flags)      download the pinned release if needed, then install hooks
@@ -19,6 +21,7 @@
 #   --force         redownload the release even if the installed version matches
 #   --force-local   install per-repo hooks even when global hk hooks exist
 #   --check         verify only: no downloads, no changes; prints OK on success
+#                   (also verifies the external tools declared in [tools])
 #   --uninstall     remove hk hooks and the vendored bin dir (manifest.toml and hk.pkl stay)
 #
 # Relative --manifest/--defaults paths resolve against the project root.
@@ -93,99 +96,7 @@ case "${OS}-${ARCH}" in
     ;;
 esac
 
-MANIFEST_DATA="$(python3 - "$MANIFEST" "$DEFAULTS" "$PLATFORM_KEY" <<'PY'
-import sys
-
-if sys.version_info < (3, 11):
-    sys.stderr.write(
-        "install-hk.sh: python3 >= 3.11 is required to parse the manifest and "
-        "the asset catalogue (needs tomllib); found %d.%d\n"
-        % (sys.version_info[0], sys.version_info[1])
-    )
-    sys.exit(2)
-
-import tomllib
-
-manifest_path, defaults_path, platform_key = sys.argv[1], sys.argv[2], sys.argv[3]
-
-
-def load_toml(path, label):
-    try:
-        with open(path, "rb") as fh:
-            return tomllib.load(fh)
-    except OSError as exc:
-        sys.stderr.write("install-hk.sh: cannot read %s: %s: %s\n" % (label, path, exc))
-        sys.exit(2)
-    except tomllib.TOMLDecodeError as exc:
-        sys.stderr.write("install-hk.sh: invalid TOML in %s: %s: %s\n" % (label, path, exc))
-        sys.exit(2)
-
-
-def require(mapping, key, label):
-    try:
-        return mapping[key]
-    except (KeyError, TypeError):
-        sys.stderr.write("install-hk.sh: %s is missing required key: %s\n" % (label, key))
-        sys.exit(2)
-
-
-manifest = load_toml(manifest_path, "project manifest")
-defaults = load_toml(defaults_path, "asset catalogue (defaults)")
-
-version = str(require(manifest, "version", "project manifest %s" % manifest_path))
-repo = str(require(defaults, "repo", "asset catalogue %s" % defaults_path))
-
-release = defaults.get("versions", {}).get(version)
-if release is None:
-    sys.stderr.write(
-        'install-hk.sh: asset catalogue %s has no [versions."%s"] entry; '
-        "add one there (see its header comment) or pin a version it defines\n"
-        % (defaults_path, version)
-    )
-    sys.exit(2)
-
-default_asset = release.get("assets", {}).get(platform_key)
-if default_asset is None:
-    sys.stderr.write(
-        'install-hk.sh: asset catalogue %s has no [versions."%s".assets.%s] entry '
-        "(supported platforms: darwin-aarch64, linux-x86_64-musl, linux-aarch64-musl)\n"
-        % (defaults_path, version, platform_key)
-    )
-    sys.exit(2)
-
-override = manifest.get("assets", {}).get(platform_key, {})
-if not isinstance(override, dict):
-    sys.stderr.write(
-        "install-hk.sh: project manifest %s: [assets.%s] must be a table\n"
-        % (manifest_path, platform_key)
-    )
-    sys.exit(2)
-
-# A per-platform [assets.<platform>] entry in the project manifest overrides
-# the shared catalogue field-by-field: file and/or sha256; omitted fields fall
-# back to the shared default.
-asset = dict(default_asset)
-for field in ("file", "sha256"):
-    if field in override:
-        asset[field] = override[field]
-
-asset_label = "asset for %s (catalogue %s + overrides in manifest %s)" % (
-    platform_key,
-    defaults_path,
-    manifest_path,
-)
-fields = [
-    version,
-    repo,
-    str(manifest.get("install", {}).get("dir", "vendor/hk/bin")),
-    str(manifest.get("hooks", {}).get("scope", "local")),
-    str(require(asset, "file", asset_label)),
-    str(require(asset, "sha256", asset_label)),
-]
-
-sys.stdout.write("\t".join(fields))
-PY
-)" || exit 1
+MANIFEST_DATA="$(python3 "$SCRIPT_DIR/hk-manifest.py" merge-manifest "$MANIFEST" "$DEFAULTS" "$PLATFORM_KEY")" || exit 1
 IFS=$'\t' read -r HK_VERSION HK_REPO HK_DIR HK_SCOPE HK_FILE HK_SHA256 <<<"$MANIFEST_DATA"
 
 if [[ ! "$HK_SHA256" =~ ^[0-9a-f]{64}$ ]]; then
@@ -211,7 +122,7 @@ get_installed_version() {
 }
 
 is_current() {
-  [[ -x "$HK_BIN" ]] && get_installed_version | grep -qF "$HK_VERSION"
+  [[ -x "$HK_BIN" ]] && grep -qF "$HK_VERSION" <<<"$(get_installed_version)"
 }
 
 git_supports_hook_config() {
@@ -228,6 +139,7 @@ hooks_installed() {
     [[ -e "$(git rev-parse --git-path hooks)/pre-commit" ]]
   fi
 }
+
 
 # Non-failing notice when the hook-kit checkout providing this script is a
 # submodule working tree that is detached, off main, or behind its upstream.
@@ -395,6 +307,28 @@ run_check() {
     err "hk pre-commit hook is not installed for this repository"
     failed=1
   fi
+
+  # Verify [tools] entries (absent table is a no-op); failures name tool+hint.
+  local tools_data="" tools_status=0 tools_line kind message
+  tools_data="$(python3 "$SCRIPT_DIR/hk-manifest.py" verify-tools "$MANIFEST")" || tools_status=$?
+  if [[ -n "$tools_data" ]]; then
+    # Split on the first TAB; the message is the remainder of the line.
+    while IFS= read -r tools_line; do
+      [[ -n "$tools_line" ]] || continue
+      kind="${tools_line%%$'\t'*}"
+      message="${tools_line#*$'\t'}"
+      case "$kind" in
+        fail) err "$message"; failed=1 ;;
+        warn) warn "$message" ;;
+        *) err "$message"; failed=1 ;;
+      esac
+    done <<<"$tools_data"
+  fi
+  if [[ "$tools_status" -ne 0 && -z "$tools_data" ]]; then
+    err "invalid [tools] declaration in manifest $MANIFEST (see message above)"
+    failed=1
+  fi
+
   warn_if_kit_checkout_lagging
   if [[ "$failed" -ne 0 ]]; then
     exit 1

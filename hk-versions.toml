@@ -3,7 +3,7 @@
 # install per platform, with verified sha256 digests.
 #
 # Projects pin the version in their own vendor/hk/manifest.toml
-# (see examples/project-manifest.toml); this file answers "which tarball and
+# (see vendor/hk/manifest.toml); this file answers "which tarball and
 # which sha256 does that version have on this platform".
 #
 # Adding a future hk version:
