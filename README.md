@@ -54,6 +54,10 @@ one exists — otherwise fresh clones cannot fetch the submodule.
    `git config --local --get hook.hk-pre-commit.command` is set. If global hk
    hooks exist they shadow the repo install — remedy: `hk uninstall --global`
    or re-run the installer with `--force-local`.
+7. (OpenCode only) Make the agent skill available: add
+   `"skills": ["./vendor/hook-kit/skills"]` to the project's
+   `opencode.json(c)`, or symlink it into `.opencode/skills/` — see
+   [Skills](#skills).
 
 ## Manifest merge semantics
 
@@ -110,11 +114,22 @@ frontmatter + markdown body) covering both **basic usage** — first-time
 setup, day-to-day hook runs (`hk run pre-commit`, `hk check`, `hk fix`,
 `hk validate`, `hk check --plan` / `--all`), updating hk and hook-kit, and
 troubleshooting — and **best practices** (the default-to-shared rule, hook
-placement, thresholds, adoption workflow, anti-patterns). Copy or symlink it
-into your agent's skills directory if you want it auto-loaded, e.g. for
-OpenCode:
-`ln -s ~/Code/hook-kit/skills/adding-hooks ~/.config/opencode/skills/adding-hooks`.
-hook-kit does not install it anywhere for you.
+placement, thresholds, adoption workflow, anti-patterns).
+
+OpenCode picks it up three ways:
+
+- In a hook-kit checkout, OpenCode auto-discovers it:
+  `.opencode/skills/adding-hooks` is a symlink to the canonical
+  `skills/adding-hooks` (OpenCode auto-searches `.opencode/skills/`, walking
+  up from the working directory).
+- In a consuming project vendored at `vendor/hook-kit`, either register the
+  shared skills directory in the project's `opencode.json(c)`:
+  `"skills": ["./vendor/hook-kit/skills"]` (relative to OpenCode's working
+  directory), or symlink it into the project's `.opencode/skills/`:
+  `mkdir -p .opencode/skills`, then
+  `ln -s ../../vendor/hook-kit/skills/adding-hooks .opencode/skills/adding-hooks`.
+- Or symlink it globally:
+  `ln -s ~/Code/hook-kit/skills/adding-hooks ~/.config/opencode/skills/adding-hooks`.
 
 ## Platform and disk notes
 
