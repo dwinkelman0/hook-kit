@@ -33,9 +33,10 @@ REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || {
   err "not inside a git repository; run from the repo or any of its subdirectories"
   exit 1
 }
-cd "$REPO_ROOT"
-
+# Resolve this script's own directory from the caller's cwd before changing it,
+# so relative invocations from a subdirectory keep working.
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+cd "$REPO_ROOT"
 if [[ "$SCRIPT_DIR" == "$REPO_ROOT"/* ]]; then
   SCRIPT_DISPLAY="${SCRIPT_DIR#"$REPO_ROOT/"}/install-hk.sh"
 else
