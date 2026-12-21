@@ -44,10 +44,12 @@ steps {
   ["taplo"] {
     glob = "**/*.toml"
     // Lint catches semantic errors (e.g. duplicate keys) that fmt passes;
-    // fmt --check catches unformatted files that lint passes. Requires a
-    // `taplo` binary on PATH (hk installs no tools).
-    check = "taplo lint {{files}} && taplo fmt --check {{files}}"
-    fix = "taplo fmt {{files}} && taplo lint {{files}}"
+    // fmt --check catches unformatted files that lint passes. RUST_LOG=warn
+    // suppresses taplo's INFO collect_files stderr noise on success (failures
+    // still print ERROR diagnostics). Requires a `taplo` binary on PATH (hk
+    // installs no tools).
+    check = "RUST_LOG=warn taplo lint {{files}} && RUST_LOG=warn taplo fmt --check {{files}}"
+    fix = "RUST_LOG=warn taplo fmt {{files}} && RUST_LOG=warn taplo lint {{files}}"
   }
   ["ruff"] {
     glob = "**/*.py"
