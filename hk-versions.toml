@@ -1,0 +1,33 @@
+# Shared hk release asset catalogue for install-hk.sh — the single source of
+# truth for which hk releases exist and which release tarball (asset) to
+# install per platform, with verified sha256 digests.
+#
+# Projects pin the version in their own vendor/hk/manifest.toml
+# (see examples/project-manifest.toml); this file answers "which tarball and
+# which sha256 does that version have on this platform".
+#
+# Adding a future hk version:
+#   1. Get the per-asset sha256 digests from the GitHub release API
+#      (assets[].digest), e.g.:
+#        curl -fsSL https://api.github.com/repos/jdx/hk/releases/tags/v<VERSION> \
+#          | jq -r '.assets[] | "\(.name) \(.digest)"'
+#      (or copy the digests from the GitHub release page).
+#   2. Add a [versions."<VERSION>".assets.<platform>] table below for each
+#      supported platform: darwin-aarch64, linux-x86_64-musl,
+#      linux-aarch64-musl. (hk publishes no darwin-x86_64 asset.)
+#   3. Bump `version` in each consuming project's vendor/hk/manifest.toml and
+#      re-run vendor/hook-kit/install-hk.sh --force there.
+
+repo = "jdx/hk"
+
+[versions."2.18.0".assets.darwin-aarch64]
+file = "hk-aarch64-apple-darwin.tar.gz"
+sha256 = "89beae745e524c261604c859eee0e90cff079dd5642dd89d71422eea5c5daa01"
+
+[versions."2.18.0".assets.linux-x86_64-musl]
+file = "hk-x86_64-unknown-linux-musl.tar.gz"
+sha256 = "b541ae9b27bd5dfe7441c11d193e6ed284433faa468b27c1531206b18b0c0dad"
+
+[versions."2.18.0".assets.linux-aarch64-musl]
+file = "hk-aarch64-unknown-linux-musl.tar.gz"
+sha256 = "2ab68ee327afab245e27dc841b3255b1994f33c0f30a613c90feb922207f8143"

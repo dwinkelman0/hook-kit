@@ -1,0 +1,32 @@
+/// Shared hk steps library for hook-kit consumers.
+///
+/// This library amends hk's base config and defines the generic,
+/// cross-project gates: rustfmt on Rust sources and canonical
+/// (python3 -m json.tool) JSON. A project's hk.pkl amends this file:
+///
+///   amends "./vendor/hook-kit/pkl/shared.pkl"
+///
+/// and inherits these steps; project-only gates are added in the project's
+/// own `steps { ... }` mapping and run alongside these.
+///
+/// Top-level `steps` give hk its `check`, `fix`, and `pre-commit` hooks.
+/// `pre-commit` fixes staged files, stages the result, and stashes unstaged
+/// work while it runs, so partial commits keep their unstaged edits.
+amends "hk:/Config.pkl"
+
+steps {
+  ["rustfmt"] {
+    glob = "**/*.rs"
+    check = "rustfmt --edition 2024 --check {{files}}"
+    fix = "rustfmt --edition 2024 {{files}}"
+  }
+  ["json"] {
+    glob = "**/*.json"
+    // Fails on unformatted or invalid JSON; never writes. json.tool preserves
+    // key order and pretty-prints with 4-space indent, matching the legacy hook.
+    check = "for f in {{files}}; do [ -s \"$f\" ] || exit 1; if ! python3 -m json.tool \"$f\" | cmp -s - \"$f\"; then exit 1; fi; done"
+    // Same in-place rewrite the legacy hook used (temp file + cat keeps the
+    // original inode and mode), per file because json.tool handles one file.
+    fix = "for f in {{files}}; do tmp=$(mktemp) || exit 1; if python3 -m json.tool \"$f\" >\"$tmp\"; then cat \"$tmp\" >\"$f\" || exit 1; rm -f \"$tmp\"; else rm -f \"$tmp\"; exit 1; fi; done"
+  }
+}
