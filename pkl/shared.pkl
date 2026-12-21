@@ -2,7 +2,8 @@
 ///
 /// This library amends hk's base config and defines the generic,
 /// cross-project gates: rustfmt on Rust sources, canonical
-/// (python3 -m json.tool) JSON, and pkl formatting. A project's
+/// (python3 -m json.tool) JSON, pkl formatting, TOML linting and
+/// formatting (taplo), and Python formatting/linting (ruff). A project's
 /// hk.pkl amends this file:
 ///
 ///   amends "./vendor/hook-kit/pkl/shared.pkl"
@@ -38,5 +39,19 @@ steps {
     // in place. Requires a `pkl` binary on PATH (hk installs no tools).
     check = "pkl format --diff-name-only {{files}}"
     fix = "pkl format --write {{files}}"
+  }
+  ["taplo"] {
+    glob = "**/*.toml"
+    // Lint catches semantic errors (e.g. duplicate keys) that fmt passes;
+    // fmt --check catches unformatted files that lint passes. Requires a
+    // `taplo` binary on PATH (hk installs no tools).
+    check = "taplo lint {{files}} && taplo fmt --check {{files}}"
+    fix = "taplo fmt {{files}} && taplo lint {{files}}"
+  }
+  ["ruff"] {
+    glob = "**/*.py"
+    // Requires a `ruff` binary on PATH (hk installs no tools).
+    check = "ruff format --check {{files}} && ruff check {{files}}"
+    fix = "ruff format {{files}} && ruff check --fix {{files}}"
   }
 }
