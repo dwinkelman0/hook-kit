@@ -19,6 +19,7 @@
 #   --force         redownload the release even if the installed version matches
 #   --force-local   install per-repo hooks even when global hk hooks exist
 #   --check         verify only: no downloads, no changes; prints OK on success
+#                   (also verifies the external tools declared in [tools])
 #   --uninstall     remove hk hooks and the vendored bin dir (manifest.toml and hk.pkl stay)
 #
 # Relative --manifest/--defaults paths resolve against the project root.
@@ -229,6 +230,112 @@ hooks_installed() {
   fi
 }
 
+# Dotted-numeric version compare: succeeds iff $1 >= $2, segment by segment
+# with missing segments treated as 0 (no sort -V, no GNU-isms).
+version_ge() {
+  local IFS=.
+  local -a av bv
+  local i n a b
+  read -ra av <<<"$1"
+  read -ra bv <<<"$2"
+  n=${#av[@]}
+  if (( ${#bv[@]} > n )); then
+    n=${#bv[@]}
+  fi
+  for ((i = 0; i < n; i++)); do
+    a=$((10#${av[i]:-0}))
+    b=$((10#${bv[i]:-0}))
+    if (( a > b )); then
+      return 0
+    fi
+    if (( a < b )); then
+      return 1
+    fi
+  done
+  return 0
+}
+
+# Emit the manifest's [tools] entries as TAB-separated
+# name<TAB>min_version<TAB>hint lines; prints nothing when [tools] is absent.
+# Malformed entries are a hard error (message on stderr, exit 2).
+declared_tools() {
+  python3 - "$MANIFEST" <<'PY'
+import re
+import sys
+
+if sys.version_info < (3, 11):
+    sys.stderr.write(
+        "install-hk.sh: python3 >= 3.11 is required to parse the manifest "
+        "(needs tomllib); found %d.%d\n"
+        % (sys.version_info[0], sys.version_info[1])
+    )
+    sys.exit(2)
+
+import tomllib
+
+manifest_path = sys.argv[1]
+
+
+def fail(message):
+    sys.stderr.write("install-hk.sh: %s\n" % message)
+    sys.exit(2)
+
+
+def clean(value):
+    return re.sub(r"[\t\r\n]+", " ", value)
+
+
+try:
+    with open(manifest_path, "rb") as fh:
+        manifest = tomllib.load(fh)
+except OSError as exc:
+    fail("cannot read project manifest %s: %s" % (manifest_path, exc))
+except tomllib.TOMLDecodeError as exc:
+    fail("invalid TOML in project manifest %s: %s" % (manifest_path, exc))
+
+tools = manifest.get("tools")
+if tools is None:
+    sys.exit(0)
+if not isinstance(tools, dict):
+    fail("project manifest %s: [tools] must be a table of tool entries" % manifest_path)
+
+for name in sorted(tools):
+    if not re.fullmatch(r"\S+", name):
+        fail(
+            "project manifest %s: [tools] entry name %r is not a binary name"
+            % (manifest_path, name)
+        )
+    entry = tools[name]
+    if not isinstance(entry, dict):
+        fail(
+            "project manifest %s: [tools] entry '%s' must be a table "
+            "(e.g. %s = { hint = \"...\" }), got %s"
+            % (manifest_path, name, name, type(entry).__name__)
+        )
+    unknown = sorted(set(entry) - {"min_version", "hint"})
+    if unknown:
+        fail(
+            "project manifest %s: [tools] entry '%s' has unknown key(s) %s "
+            "(allowed: hint, min_version)"
+            % (manifest_path, name, ", ".join(unknown))
+        )
+    min_version = entry.get("min_version", "")
+    hint = entry.get("hint", "")
+    for key, value in (("min_version", min_version), ("hint", hint)):
+        if not isinstance(value, str):
+            fail(
+                "project manifest %s: [tools] entry '%s': '%s' must be a string, got %s"
+                % (manifest_path, name, key, type(value).__name__)
+            )
+    if min_version and not re.fullmatch(r"[0-9]+(\.[0-9]+)*", min_version):
+        fail(
+            "project manifest %s: [tools] entry '%s': 'min_version' must be a "
+            "dotted-numeric string (e.g. \"3.11\"), got %r" % (manifest_path, name, min_version)
+        )
+    sys.stdout.write("%s\t%s\t%s\n" % (clean(name), clean(min_version), clean(hint)))
+PY
+}
+
 # Non-failing notice when the hook-kit checkout providing this script is a
 # submodule working tree that is detached, off main, or behind its upstream.
 warn_if_kit_checkout_lagging() {
@@ -395,6 +502,53 @@ run_check() {
     err "hk pre-commit hook is not installed for this repository"
     failed=1
   fi
+
+  # Verify external tools declared in the manifest's [tools] table (absent
+  # table is a no-op). This installer installs nothing but hk itself, so a
+  # failure here only names the missing/outdated tool and its hint.
+  local tools_data="" tools_line rest tool min_version hint version_output found
+  if ! tools_data="$(declared_tools)"; then
+    err "invalid [tools] declaration in manifest $MANIFEST (see message above)"
+    failed=1
+  elif [[ -n "$tools_data" ]]; then
+    # Split on TAB by parameter expansion, not IFS read: TAB is IFS
+    # whitespace, so an IFS read would collapse empty fields (e.g. an
+    # absent min_version) and shift the hint into the wrong variable.
+    while IFS= read -r tools_line; do
+      [[ -n "$tools_line" ]] || continue
+      tool="${tools_line%%$'\t'*}"
+      rest="${tools_line#*$'\t'}"
+      min_version="${rest%%$'\t'*}"
+      hint="${rest#*$'\t'}"
+      if ! command -v "$tool" >/dev/null 2>&1; then
+        if [[ -n "$hint" ]]; then
+          err "required tool '$tool' not found on PATH: $hint"
+        else
+          err "required tool '$tool' not found on PATH: install $tool"
+        fi
+        failed=1
+        continue
+      fi
+      if [[ -n "$min_version" ]]; then
+        version_output="$("$tool" --version 2>/dev/null | head -n 1 || true)"
+        found=""
+        if [[ "$version_output" =~ ([0-9]+(\.[0-9]+)+) ]]; then
+          found="${BASH_REMATCH[1]}"
+        fi
+        if [[ -z "$found" ]]; then
+          warn "could not determine version of '$tool' (required >= $min_version) from its --version output; skipping the version check"
+        elif ! version_ge "$found" "$min_version"; then
+          if [[ -n "$hint" ]]; then
+            err "required tool '$tool' version $found is below required >= $min_version: $hint"
+          else
+            err "required tool '$tool' version $found is below required >= $min_version"
+          fi
+          failed=1
+        fi
+      fi
+    done <<<"$tools_data"
+  fi
+
   warn_if_kit_checkout_lagging
   if [[ "$failed" -ne 0 ]]; then
     exit 1

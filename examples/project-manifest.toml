@@ -22,3 +22,14 @@ dir = "vendor/hk/bin"
 
 [hooks]
 scope = "local"
+
+# [tools] declares external binaries the hk steps shell out to (the table key
+# is the binary name expected on PATH). This installer only verifies them in
+# --check mode (presence and optional min_version, printing the hint on
+# failure); it installs nothing but hk itself.
+# The shared steps need these tools by default; adjust/remove entries your
+# hk.pkl doesn't use.
+[tools]
+rustfmt = { hint = "install rustfmt via rustup: rustup component add rustfmt" }
+pkl = { hint = "install Pkl and put `pkl` on PATH (e.g. `brew install pkl` on macOS)" }
+python3 = { min_version = "3.11", hint = "install python3 >= 3.11 (tomllib for the installer; json and markdown steps)" }

@@ -43,6 +43,8 @@ Each project pins its hk version in `vendor/hk/manifest.toml` (tracked) and defi
 ## 4. Troubleshooting (short)
 
 - Step fails with "command not found" (rustfmt, python3, shasum): hk installs no tools itself — install the prerequisites (rustfmt via rustup, python3 ≥ 3.11 for the installer's tomllib parsing).
+  Step tools are declared in the manifest's `[tools]` table.
+  `./install-hk.sh --check` (`vendor/hook-kit/install-hk.sh` in consumers) lists missing or outdated ones with install hints.
 - A different `hk` earlier on PATH wins over the vendored binary: hk hooks invoke `hk` from PATH with the vendored directory only as fallback — remove the other copy or adjust PATH.
 - `--check` warns "detached-HEAD": the submodule was left detached; run the checkout + upstream-tracking commands from section 1, step 2.
 - Invalid JSON blocks commit by design (the shared json step) — fix with `./vendor/hk/bin/hk fix`, or `python3 -m json.tool f.json > tmp && cat tmp > f.json`.

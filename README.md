@@ -43,11 +43,16 @@ The installer merges the slim project manifest over the shared catalogue:
 | `version` | project manifest | (required, no default) |
 | `[install] dir` | project manifest | `vendor/hk/bin` (repo-root-relative) |
 | `[hooks] scope` | project manifest | `local` (only supported value) |
+| `[tools]` | project manifest | none |
 | `repo` | `hk-versions.toml` | — |
 | asset `file`, `sha256` | `hk-versions.toml` `[versions."<v>".assets.<platform>]` | — |
 
 A `[assets.<platform>]` table in the PROJECT manifest overrides the shared asset **field by field**: set `file`, `sha256`, or both; omitted fields fall back to `hk-versions.toml`.
 Missing manifest, missing defaults file, a manifest without `version`, a version absent from `hk-versions.toml`, or a version without an asset for the current platform are all hard errors that name the file and the missing key.
+`[tools]` declares the external binaries hk steps shell out to, with the table key as the binary name expected on PATH.
+Each entry may set `min_version` (a dotted-numeric floor) and `hint` (install guidance printed on failure).
+`install-hk.sh --check` verifies presence and `min_version` and prints the hint for missing or outdated tools.
+The installer installs nothing but hk itself, so `[tools]` is verification only.
 
 ## Modes
 
