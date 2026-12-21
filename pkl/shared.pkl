@@ -2,19 +2,38 @@
 ///
 /// This library amends hk's base config and defines the generic,
 /// cross-project gates: rustfmt on Rust sources, canonical
-/// (python3 -m json.tool) JSON, pkl formatting, TOML linting and
-/// formatting (taplo), Python formatting/linting (ruff), and shell
-/// linting (shellcheck). A project's
-/// hk.pkl amends this file:
+/// (python3 -m json.tool) JSON, JSONC validation, YAML validation,
+/// pkl formatting, TOML linting and formatting (taplo; python3 tomllib
+/// validation fallback when taplo is missing), Python formatting/linting
+/// (ruff; python3 syntax-compile fallback when ruff is missing), shell
+/// linting (shellcheck) and formatting (shfmt), Markdown
+/// trailing-whitespace trimming, and JS/TS formatting (prettier;
+/// node --check syntax fallback when prettier is missing). Missing tools
+/// warn on stderr and fall back or skip as noted per step; hk installs
+/// no tools, so every binary named here is assumed on PATH unless its
+/// step says otherwise. A project's hk.pkl amends this file:
 ///
 ///   amends "./vendor/hook-kit/pkl/shared.pkl"
 ///
 /// and inherits these steps; project-only gates are added in the project's
 /// own `steps { ... }` mapping and run alongside these.
 ///
+/// Project policy stays with the consumer: a step of the same name defined
+/// in the project's own `steps` (or per-hook mappings) overrides the shared
+/// one. Use that for severity, ruleset, and format-semantics choices — e.g.
+/// shellcheck severity per hook (the shared shellcheck step is unchanged;
+/// a project needing severity=error in pre-commit overrides it there),
+/// ruff --isolated/--select rulesets (the shared ruff step respects project
+/// config), or validity-only JSON (the shared json step stays canonical
+/// json.tool; a validity-only variant is a consumer override).
+///
 /// Top-level `steps` give hk its `check`, `fix`, and `pre-commit` hooks.
 /// `pre-commit` fixes staged files, stages the result, and stashes unstaged
 /// work while it runs, so partial commits keep their unstaged edits.
+///
+/// Pkl string note: hk's pkl evaluates escape sequences inside """ strings,
+/// so every literal backslash a step command must pass through to the shell
+/// (printf "\n", python "\n"/regex "\s"/"\t") is written doubled here.
 amends "hk:/Config.pkl"
 
 steps {
@@ -34,6 +53,42 @@ steps {
     fix =
       "for f in {{files}}; do tmp=$(mktemp) || exit 1; if python3 -m json.tool \"$f\" >\"$tmp\"; then cat \"$tmp\" >\"$f\" || exit 1; rm -f \"$tmp\"; else rm -f \"$tmp\"; exit 1; fi; done"
   }
+  ["jsonc"] {
+    glob = "**/*.jsonc"
+    // Validate-only: full-line // comments are stripped, then strict JSON
+    // parse; never auto-formatted (formatting would strip the comments).
+    // Check-only like shellcheck: no fix, so fix mode re-checks.
+    check =
+      """
+      python3 -c 'import json, re, sys
+      bad = 0
+      for f in sys.argv[1:]:
+          src = open(f, encoding="utf-8").read()
+          stripped = "\\n".join(re.sub(r"^\\s*//.*$", "", ln) for ln in src.splitlines())
+          try:
+              json.loads(stripped)
+          except ValueError as exc:
+              print("invalid JSONC: %s: %s" % (f, exc), file=sys.stderr)
+              bad = 1
+      sys.exit(bad)' {{files}} || exit 1
+      """
+  }
+  ["yaml"] {
+    glob = "**/*.{yml,yaml}"
+    // Validate-only: no fix, check runs in fix mode too. Warns and skips
+    // when the pyyaml module is missing.
+    check =
+      """
+      if python3 -c 'import yaml' >/dev/null 2>&1; then
+        python3 -c 'import sys, yaml
+      for f in sys.argv[1:]:
+          with open(f, encoding="utf-8") as fh:
+              yaml.safe_load(fh)' {{files}} || exit 1
+        exit 0
+      fi
+      printf 'warning: python3 yaml module not found, skipping YAML validation\\n' >&2
+      """
+  }
   ["pkl-format"] {
     glob = "**/*.pkl"
     // check exits non-zero (11) on formatting violations; fix rewrites files
@@ -47,19 +102,172 @@ steps {
     // fmt --check catches unformatted files that lint passes. RUST_LOG=warn
     // suppresses taplo's INFO collect_files stderr noise on success (failures
     // still print ERROR diagnostics). Requires a `taplo` binary on PATH (hk
-    // installs no tools).
-    check = "RUST_LOG=warn taplo lint {{files}} && RUST_LOG=warn taplo fmt --check {{files}}"
-    fix = "RUST_LOG=warn taplo fmt {{files}} && RUST_LOG=warn taplo lint {{files}}"
+    // installs no tools); when taplo is missing, both check and fix degrade
+    // to python3 tomllib validation only (validate-only, never rewrites).
+    check =
+      """
+      if command -v taplo >/dev/null 2>&1; then
+        RUST_LOG=warn taplo lint {{files}} && RUST_LOG=warn taplo fmt --check {{files}} || exit 1
+        exit 0
+      fi
+      if python3 -c 'import tomllib' >/dev/null 2>&1; then
+        printf 'warning: taplo not found, validating TOML with python3 tomllib only\\n' >&2
+        python3 -c 'import sys, tomllib
+      for f in sys.argv[1:]:
+          with open(f, "rb") as fh:
+              tomllib.load(fh)' {{files}} || exit 1
+        exit 0
+      fi
+      printf 'warning: taplo not found, skipping TOML format\\n' >&2
+      printf 'warning: python3 tomllib not found, skipping TOML validation\\n' >&2
+      """
+    fix =
+      """
+      if command -v taplo >/dev/null 2>&1; then
+        RUST_LOG=warn taplo fmt {{files}} && RUST_LOG=warn taplo lint {{files}} || exit 1
+        exit 0
+      fi
+      if python3 -c 'import tomllib' >/dev/null 2>&1; then
+        printf 'warning: taplo not found, validating TOML with python3 tomllib only\\n' >&2
+        python3 -c 'import sys, tomllib
+      for f in sys.argv[1:]:
+          with open(f, "rb") as fh:
+              tomllib.load(fh)' {{files}} || exit 1
+        exit 0
+      fi
+      printf 'warning: taplo not found, skipping TOML format\\n' >&2
+      printf 'warning: python3 tomllib not found, skipping TOML validation\\n' >&2
+      """
   }
   ["ruff"] {
     glob = "**/*.py"
-    // Requires a `ruff` binary on PATH (hk installs no tools).
-    check = "ruff format --check {{files}} && ruff check {{files}}"
-    fix = "ruff format {{files}} && ruff check --fix {{files}}"
+    // Requires a `ruff` binary on PATH (hk installs no tools); when ruff is
+    // missing, warns and falls back to a python3 syntax-compile check.
+    // Plain `ruff check` respects project config — projects needing an
+    // isolated ruleset override this step in their own hk.pkl.
+    check =
+      """
+      if command -v ruff >/dev/null 2>&1; then
+        rc=0
+        ruff format --check {{files}} || rc=1
+        ruff check {{files}} || rc=1
+        exit "$rc"
+      fi
+      printf 'warning: ruff not found, using python3 syntax fallback\\n' >&2
+      python3 -c 'import sys
+      rc = 0
+      for f in sys.argv[1:]:
+          try:
+              compile(open(f, encoding="utf-8").read(), f, "exec")
+          except SyntaxError as exc:
+              print("python syntax error: %s: %s" % (f, exc), file=sys.stderr)
+              rc = 1
+      sys.exit(rc)' {{files}}
+      """
+    fix =
+      """
+      if command -v ruff >/dev/null 2>&1; then
+        ruff format {{files}} || exit 1
+        ruff check --fix {{files}}
+        exit $?
+      fi
+      printf 'warning: ruff not found, using python3 syntax fallback\\n' >&2
+      python3 -c 'import sys
+      rc = 0
+      for f in sys.argv[1:]:
+          try:
+              compile(open(f, encoding="utf-8").read(), f, "exec")
+          except SyntaxError as exc:
+              print("python syntax error: %s: %s" % (f, exc), file=sys.stderr)
+              rc = 1
+      sys.exit(rc)' {{files}}
+      """
   }
   ["shellcheck"] {
     glob = "**/*.sh"
     // Check-only: shellcheck has no autofix. Requires a `shellcheck` binary on PATH (hk installs no tools).
     check = "shellcheck {{files}}"
+  }
+  ["shell-format"] {
+    glob = "**/*.sh"
+    // shfmt formatting; warns and skips when shfmt is missing. Lint severity
+    // policy stays with consumers (see header): this step only formats, and
+    // the shared shellcheck step above is unchanged.
+    check =
+      """
+      if command -v shfmt >/dev/null 2>&1; then
+        shfmt -d {{files}} || exit 1
+        exit 0
+      fi
+      printf 'warning: shfmt not found, skipping shell format check\\n' >&2
+      """
+    fix =
+      """
+      if command -v shfmt >/dev/null 2>&1; then
+        shfmt -w {{files}} || exit 1
+        exit 0
+      fi
+      printf 'warning: shfmt not found, skipping shell format\\n' >&2
+      """
+  }
+  ["ts_js"] {
+    glob = "**/*.{js,ts,tsx,mjs}"
+    // Prettier formatting; warns and falls back to a per-file node --check
+    // syntax check when prettier is missing. Requires prettier or node on
+    // PATH (hk installs no tools).
+    check =
+      """
+      if command -v prettier >/dev/null 2>&1; then
+        prettier --check {{files}} || exit 1
+        exit 0
+      fi
+      printf 'warning: prettier not found, using node --check syntax fallback\\n' >&2
+      rc=0
+      for f in {{files}}; do
+        node --check "$f" || rc=1
+      done
+      exit "$rc"
+      """
+    fix =
+      """
+      if command -v prettier >/dev/null 2>&1; then
+        prettier --write {{files}} || exit 1
+        exit 0
+      fi
+      printf 'warning: prettier not found, using node --check syntax fallback\\n' >&2
+      rc=0
+      for f in {{files}}; do
+        node --check "$f" || rc=1
+      done
+      exit "$rc"
+      """
+  }
+  ["md"] {
+    glob = "**/*.md"
+    // Trailing-whitespace only, implemented inline: check exits 1 if any
+    // line has trailing spaces/tabs; fix strips trailing whitespace and
+    // never rewraps prose. Inline (no project script) so the step works in
+    // every consumer, including hook-kit itself. Requires python3 on PATH.
+    check =
+      """
+      python3 -c 'import sys
+      bad = 0
+      for f in sys.argv[1:]:
+          for ln in open(f, encoding="utf-8").read().split("\\n"):
+              if ln != ln.rstrip(" \\t"):
+                  print("trailing whitespace: %s" % f, file=sys.stderr)
+                  bad = 1
+                  break
+      sys.exit(bad)' {{files}} || exit 1
+      """
+    fix =
+      """
+      python3 -c 'import sys
+      for f in sys.argv[1:]:
+          data = open(f, encoding="utf-8").read()
+          new = "\\n".join(ln.rstrip(" \\t") for ln in data.split("\\n"))
+          if new != data:
+              open(f, "w", encoding="utf-8").write(new)' {{files}} || exit 1
+      """
   }
 }
